@@ -6,6 +6,7 @@ This branch adds a pre-dispatch manifest guard (`resume-contract.json` inside th
 
 ```bash
 python -m pytest -q --noconftest tests/test_eval_resume_contract.py
+python scripts/measure_resume_contract.py  # 10,000-row output.jsonl pre-dispatch check: 20.90 us p50 / 25.97 us p95
 ```
 
 ---
