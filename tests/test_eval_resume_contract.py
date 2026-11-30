@@ -72,3 +72,34 @@ def test_swebench_checks_contract_before_inference() -> None:
         if isinstance(n, ast.Call) and isinstance(n.func, ast.Name)
     }
     assert calls["ensure_resume_contract"] < calls["SWEBenchEvaluation"]
+
+
+def test_invalid_and_legacy_output_are_preserved(tmp_path: Path) -> None:
+    module = load_contract()
+    output = tmp_path / "output.jsonl"
+    output.write_text('{"instance_id":"completed"}\n')
+    with pytest.raises(module.ResumeContractError, match="no resume manifest"):
+        module.ensure_resume_contract(tmp_path, {"schema": 1})
+    assert output.read_text() == '{"instance_id":"completed"}\n'
+
+    manifest = tmp_path / module.MANIFEST
+    manifest.write_text("{")
+    with pytest.raises(module.ResumeContractError, match="Invalid resume manifest"):
+        module.ensure_resume_contract(tmp_path, {"schema": 1})
+    assert manifest.read_text() == "{"
+
+
+def test_failed_atomic_replace_allows_restart(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    module = load_contract()
+
+    def fail_replace(source: Path, target: Path) -> None:
+        raise OSError("simulated interrupted write")
+
+    with monkeypatch.context() as context:
+        context.setattr(module.os, "replace", fail_replace)
+        with pytest.raises(OSError, match="interrupted"):
+            module.ensure_resume_contract(tmp_path, {"schema": 1})
+    assert list(tmp_path.iterdir()) == []
+    module.ensure_resume_contract(tmp_path, {"schema": 1})
