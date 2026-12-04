@@ -2,7 +2,10 @@
 
 import ast
 import importlib.util
+import json
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
+from threading import Barrier
 from types import ModuleType
 
 import pytest
@@ -89,17 +92,50 @@ def test_invalid_and_legacy_output_are_preserved(tmp_path: Path) -> None:
     assert manifest.read_text() == "{"
 
 
-def test_failed_atomic_replace_allows_restart(
+def test_failed_atomic_install_allows_restart(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     module = load_contract()
 
-    def fail_replace(source: Path, target: Path) -> None:
+    def fail_install(source: Path, target: Path) -> None:
         raise OSError("simulated interrupted write")
 
     with monkeypatch.context() as context:
-        context.setattr(module.os, "replace", fail_replace)
+        context.setattr(module.os, "link", fail_install)
         with pytest.raises(OSError, match="interrupted"):
             module.ensure_resume_contract(tmp_path, {"schema": 1})
     assert list(tmp_path.iterdir()) == []
     module.ensure_resume_contract(tmp_path, {"schema": 1})
+
+
+@pytest.mark.parametrize("right_preset", ["default", "planning"])
+def test_concurrent_manifest_install(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, right_preset: str
+) -> None:
+    module = load_contract()
+    link = module.os.link
+    simultaneous_install = Barrier(2, timeout=5)
+
+    def collide(source: Path, destination: Path) -> None:
+        simultaneous_install.wait()
+        link(source, destination)
+
+    monkeypatch.setattr(module.os, "link", collide)
+
+    def try_install(preset: str) -> tuple[str, bool]:
+        manifest = {"schema": 1, "tool_preset": preset}
+        try:
+            module.ensure_resume_contract(tmp_path, manifest)
+        except module.ResumeContractError as error:
+            assert "tool_preset" in str(error)
+            return preset, False
+        return preset, True
+
+    with ThreadPoolExecutor(max_workers=2) as executor:
+        results = list(executor.map(try_install, ["default", right_preset]))
+
+    admitted = [preset for preset, passed in results if passed]
+    assert len(admitted) == (2 if right_preset == "default" else 1)
+    manifest = json.loads((tmp_path / module.MANIFEST).read_text())
+    assert admitted == [manifest["tool_preset"]] * len(admitted)
+    assert sorted(item.name for item in tmp_path.iterdir()) == [module.MANIFEST]

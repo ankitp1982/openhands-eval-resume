@@ -1,15 +1,15 @@
-## Resume Contract Patch (`benchmarks/swebench/resume_contract.py`)
+## SWE-bench resume guard
 
-I ran into a resume collision while running SWE-bench evaluations where `construct_eval_output_dir` hashed `model_name`, `max_iterations`, and `eval_note`, but omitted `tool_preset` and prompt contents. Resuming an interrupted run after changing `--tool-preset` or editing the prompt file silently appended new attempts into the existing `output.jsonl`.
+This checkout is based on [OpenHands/benchmarks at `60b3548`](https://github.com/OpenHands/benchmarks/commit/60b3548cea8b41276ac0d44ea36a01b82936bbe4).
+The patch validates the resume manifest before `run_infer.py` starts evaluation.
+If two launches race for the same output directory, the first manifest wins
+and the other launch checks its settings against it. A mismatch stops that launch.
 
-This branch adds a pre-dispatch manifest guard (`resume-contract.json` inside the evaluation output directory). Before `run_infer.py` spawns worker processes against an existing `output.jsonl`, `ensure_resume_contract` checks `RUN_FIELDS` (`dataset`, `split`, `workspace`, `max_iterations`, `tool_preset`, `agent_type`, condenser bounds), `MODEL_FIELDS`, and `prompt_path_sha256`, raising `ResumeContractError` if any setting drifted.
-
-```bash
+```sh
 python -m pytest -q --noconftest tests/test_eval_resume_contract.py
-python scripts/measure_resume_contract.py  # 10,000-row output.jsonl pre-dispatch check: 20.90 us p50 / 25.97 us p95
+python scripts/measure_resume_contract.py
+git diff 60b3548cea8b41276ac0d44ea36a01b82936bbe4 -- benchmarks/swebench
 ```
-
----
 
 # OpenHands Benchmarks
 
