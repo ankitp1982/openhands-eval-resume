@@ -1,12 +1,13 @@
 ## SWE-bench resume guard
 
 This checkout is based on [OpenHands/benchmarks at `60b3548`](https://github.com/OpenHands/benchmarks/commit/60b3548cea8b41276ac0d44ea36a01b82936bbe4).
-The patch validates the resume manifest before `run_infer.py` starts evaluation.
-If two launches race for the same output directory, the first manifest wins
-and the other launch checks its settings against it. A mismatch stops that launch.
+Two SWE-bench launches can choose the same output directory with different tool presets.
+Checking for a manifest and then replacing it leaves a race. [PR #6](https://github.com/ankitp1982/openhands-eval-resume/pull/6)
+installs the first manifest with an atomic hard link. The second launch compares against
+that winner before evaluation starts. Matching presets can both resume.
 
 ```sh
-python -m pytest -q --noconftest tests/test_eval_resume_contract.py
+python -m pytest -q --noconftest tests/test_eval_resume_contract.py -k concurrent_manifest_install
 python scripts/measure_resume_contract.py
 git diff 60b3548cea8b41276ac0d44ea36a01b82936bbe4 -- benchmarks/swebench
 ```
