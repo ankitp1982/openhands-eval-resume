@@ -139,3 +139,12 @@ def test_concurrent_manifest_install(
     manifest = json.loads((tmp_path / module.MANIFEST).read_text())
     assert admitted == [manifest["tool_preset"]] * len(admitted)
     assert sorted(item.name for item in tmp_path.iterdir()) == [module.MANIFEST]
+
+    module.ensure_resume_contract(tmp_path, manifest)
+    refused = [preset for preset, passed in results if not passed]
+    for preset in refused:
+        with pytest.raises(module.ResumeContractError, match="tool_preset"):
+            module.ensure_resume_contract(
+                tmp_path, {"schema": 1, "tool_preset": preset}
+            )
+    assert json.loads((tmp_path / module.MANIFEST).read_text()) == manifest
